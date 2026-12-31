@@ -12,8 +12,11 @@ function sendSantaEmail(string $studentName, string $studentEmail, int $assigned
     }
     require_once $autoload;
 
-    if (GMAIL_ADDRESS === '' || GMAIL_APP_PASSWORD === '') {
-        error_log('Santa email error: SANTA_GMAIL or SANTA_GMAIL_APP_PASSWORD is not configured in config.local.php/environment.');
+    // Railway blocks SMTP below the Pro plan, so a Brevo key sends over HTTPS instead.
+    $brevoKey = getenv('BREVO_API_KEY') ?: '';
+
+    if (GMAIL_ADDRESS === '' || ($brevoKey === '' && GMAIL_APP_PASSWORD === '')) {
+        error_log('Santa email error: set SANTA_GMAIL and BREVO_API_KEY (or SANTA_GMAIL_APP_PASSWORD for SMTP).');
         return false;
     }
 
@@ -46,10 +49,39 @@ function sendSantaEmail(string $studentName, string $studentEmail, int $assigned
             . '<p style="font-weight:bold;color:#8b1118;">Keep this number secret. Do not share or post it.</p>'
             . '<p>Happy gifting! 🎁<br>Santa in Our Class ❤️</p></div></div></body></html>';
         $mail->AltBody = "Hello {$studentName}! Your Secret Santa assignment is roll number {$assignedRoll}. Keep this number secret.";
-        $mail->send();
+        if ($brevoKey !== '') {
+            sendViaBrevo($brevoKey, $studentName, $studentEmail, $mail->Subject, $mail->Body, $mail->AltBody);
+        } else {
+            $mail->send();
+        }
         return true;
     } catch (\Throwable $e) {
         error_log('Santa email error for ' . $studentEmail . ': ' . $e->getMessage());
         return false;
+    }
+}
+
+/** Send one email through Brevo's HTTPS API. Throws if Brevo does not accept it. */
+function sendViaBrevo(string $apiKey, string $toName, string $toEmail, string $subject, string $html, string $text): void
+{
+    $curl = curl_init('https://api.brevo.com/v3/smtp/email');
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => ['api-key: ' . $apiKey, 'content-type: application/json', 'accept: application/json'],
+        CURLOPT_POSTFIELDS => json_encode([
+            'sender' => ['name' => SITE_NAME . ' 🎅', 'email' => GMAIL_ADDRESS],
+            'to' => [['name' => $toName, 'email' => $toEmail]],
+            'subject' => $subject,
+            'htmlContent' => $html,
+            'textContent' => $text,
+        ], JSON_THROW_ON_ERROR),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    $response = curl_exec($curl);
+    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+
+    if ($response === false || $status !== 201) {
+        throw new RuntimeException('Brevo HTTP ' . $status . ': ' . ($response === false ? curl_error($curl) : $response));
     }
 }
