@@ -27,6 +27,6 @@ RUN a2enmod rewrite
 
 EXPOSE 8080
 
-# At start: listen on Railway's $PORT, and let Apache write to the mounted volume
+# At start: keep only the prefork MPM (mod_php needs it), listen on Railway's $PORT, and let Apache write to the mounted volume
 # (volumes are mounted owned by root).
-CMD ["sh", "-c", "sed -i \"s/^Listen .*/Listen ${PORT:-8080}/\" /etc/apache2/ports.conf && sed -i \"s/<VirtualHost \\*:.*>/<VirtualHost *:${PORT:-8080}>/\" /etc/apache2/sites-available/000-default.conf && mkdir -p /var/www/santa-private-data && chown -R www-data:www-data /var/www/santa-private-data && exec apache2-foreground"]
+CMD ["sh", "-c", "rm -f /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_worker.* && a2enmod -q mpm_prefork && sed -i \"s/^Listen .*/Listen ${PORT:-8080}/\" /etc/apache2/ports.conf && sed -i \"s/<VirtualHost \\*:.*>/<VirtualHost *:${PORT:-8080}>/\" /etc/apache2/sites-available/000-default.conf && mkdir -p /var/www/santa-private-data && chown -R www-data:www-data /var/www/santa-private-data && exec apache2-foreground"]
