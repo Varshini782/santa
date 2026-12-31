@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y \
     unzip \
     git \
     libzip-dev \
+    libsqlite3-dev \
     && docker-php-ext-install pdo_sqlite zip \
     && rm -rf /var/lib/apt/lists/*
 
@@ -24,7 +25,8 @@ RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoload
 # Enable Apache rewrite
 RUN a2enmod rewrite
 
-EXPOSE 80
+EXPOSE 8080
 
-CMD ["apache2-foreground"]
-
+# At start: listen on Railway's $PORT, and let Apache write to the mounted volume
+# (volumes are mounted owned by root).
+CMD ["sh", "-c", "sed -i \"s/^Listen .*/Listen ${PORT:-8080}/\" /etc/apache2/ports.conf && sed -i \"s/<VirtualHost \\*:.*>/<VirtualHost *:${PORT:-8080}>/\" /etc/apache2/sites-available/000-default.conf && mkdir -p /var/www/santa-private-data && chown -R www-data:www-data /var/www/santa-private-data && exec apache2-foreground"]
