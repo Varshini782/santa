@@ -1,7 +1,9 @@
 
 <?php
 
-require_once __DIR__ . '/config.local.php';
+if (is_file(__DIR__ . '/config.local.php')) {
+    require_once __DIR__ . '/config.local.php';
+}
 
 // Start session
 if (session_status() === PHP_SESSION_NONE) {
