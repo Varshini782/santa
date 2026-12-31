@@ -1,0 +1,17 @@
+# Local secrets and environment files
+config.local.php
+.env
+.env.*
+!.env.example
+
+# Composer dependencies (reinstall with composer install)
+/vendor/
+
+# Local SQLite databases and backups
+/data/*.sqlite
+/data/*.sqlite-*
+*.sqlite
+*.sqlite-*
+
+# Logs
+*.log
