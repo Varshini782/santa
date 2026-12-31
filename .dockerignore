@@ -1,0 +1,5 @@
+.git
+.vscode
+vendor
+data/santa.sqlite
+config.local.php
