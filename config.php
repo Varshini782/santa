@@ -1,133 +1,61 @@
+
 <?php
-declare(strict_types=1);
 
-/*
-|--------------------------------------------------------------------------
-| Secret Santa Configuration
-|--------------------------------------------------------------------------
-| Local credentials are loaded from config.local.php.
-| Production credentials should come from server environment variables.
-|--------------------------------------------------------------------------
-*/
+require_once __DIR__ . '/config.local.php';
 
-// Load local credentials if the file exists.
-$localConfig = __DIR__ . '/config.local.php';
-
-if (is_file($localConfig)) {
-    require_once $localConfig;
+// Start session
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
-/*
-|--------------------------------------------------------------------------
-| Application Settings
-|--------------------------------------------------------------------------
-*/
-
+// Class configuration
 define('TOTAL_STUDENTS', 76);
-define('SITE_NAME', 'Santa in Our Class');
 
-/*
-|--------------------------------------------------------------------------
-| Email and Admin Credentials
-|--------------------------------------------------------------------------
-*/
-
+// Gmail configuration
 define(
     'GMAIL_ADDRESS',
-    (string)(getenv('SANTA_GMAIL') ?: '')
+    getenv('SANTA_GMAIL') ?: ''
 );
 
 define(
     'GMAIL_APP_PASSWORD',
-    (string)(getenv('SANTA_GMAIL_APP_PASSWORD') ?: '')
+    getenv('SANTA_GMAIL_APP_PASSWORD') ?: ''
 );
 
+// Admin password
 define(
     'ADMIN_PASSWORD',
-    (string)(getenv('SANTA_ADMIN_PASSWORD') ?: '')
+    getenv('SANTA_ADMIN_PASSWORD') ?: ''
 );
 
-/*
-|--------------------------------------------------------------------------
-| Session Security
-|--------------------------------------------------------------------------
-*/
+// Website name
+define('SITE_NAME', 'Santa in Our Class');
 
-if (session_status() === PHP_SESSION_NONE) {
-
-    ini_set('session.use_strict_mode', '1');
-    ini_set('session.use_only_cookies', '1');
-
-    $isHttps =
-        isset($_SERVER['HTTPS'])
-        && $_SERVER['HTTPS'] !== ''
-        && strtolower((string)$_SERVER['HTTPS']) !== 'off';
-
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path' => '/',
-        'secure' => $isHttps,
-        'httponly' => true,
-        'samesite' => 'Lax',
-    ]);
-
-    session_start();
-}
-
-/*
-|--------------------------------------------------------------------------
-| CSRF Protection
-|--------------------------------------------------------------------------
-*/
-
-if (
-    !isset($_SESSION['csrf_token'])
-    || !is_string($_SESSION['csrf_token'])
-) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-function verifyCSRF(): bool
-{
-    $sessionToken = $_SESSION['csrf_token'] ?? '';
-    $postedToken = $_POST['csrf_token'] ?? '';
-
-    return is_string($sessionToken)
-        && $sessionToken !== ''
-        && is_string($postedToken)
-        && $postedToken !== ''
-        && hash_equals($sessionToken, $postedToken);
-}
-
-/*
-|--------------------------------------------------------------------------
-| Input Sanitization
-|--------------------------------------------------------------------------
-*/
-
-function cleanInput($value): string
+// Helper function
+function cleanInput($value)
 {
     return htmlspecialchars(
-        trim((string)$value),
-        ENT_QUOTES | ENT_SUBSTITUTE,
+        trim($value),
+        ENT_QUOTES,
         'UTF-8'
     );
 }
 
-/*
-|--------------------------------------------------------------------------
-| Configuration Validation
-|--------------------------------------------------------------------------
-*/
+// CSRF token
+if (empty($_SESSION['csrf_token'])) {
 
-function isEmailConfigured(): bool
-{
-    return GMAIL_ADDRESS !== ''
-        && GMAIL_APP_PASSWORD !== '';
+    $_SESSION['csrf_token'] = bin2hex(
+        random_bytes(32)
+    );
+
 }
 
-function isAdminConfigured(): bool
+function verifyCSRF()
 {
-    return ADMIN_PASSWORD !== '';
+    return isset($_POST['csrf_token'])
+        && hash_equals(
+            $_SESSION['csrf_token'],
+            $_POST['csrf_token']
+        );
 }
 
