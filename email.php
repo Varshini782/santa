@@ -12,11 +12,17 @@ function sendSantaEmail(string $studentName, string $studentEmail, int $assigned
     }
     require_once $autoload;
 
-    // Railway blocks SMTP below the Pro plan, so a Brevo key sends over HTTPS instead.
-    $brevoKey = getenv('BREVO_API_KEY') ?: '';
+    // Railway blocks SMTP below the Pro plan, so a Google Apps Script web app sends over HTTPS instead.
+    $scriptUrl = trim(getenv('MAIL_SCRIPT_URL') ?: '');
+    $scriptToken = trim(getenv('MAIL_SCRIPT_TOKEN') ?: '');
 
-    if (GMAIL_ADDRESS === '' || ($brevoKey === '' && GMAIL_APP_PASSWORD === '')) {
-        error_log('Santa email error: set SANTA_GMAIL and BREVO_API_KEY (or SANTA_GMAIL_APP_PASSWORD for SMTP).');
+    if ($scriptUrl !== '' || $scriptToken !== '') {
+        if ($scriptUrl === '' || $scriptToken === '') {
+            error_log('Santa email error: set both MAIL_SCRIPT_URL and MAIL_SCRIPT_TOKEN.');
+            return false;
+        }
+    } elseif (GMAIL_ADDRESS === '' || GMAIL_APP_PASSWORD === '') {
+        error_log('Santa email error: set MAIL_SCRIPT_URL and MAIL_SCRIPT_TOKEN (or SANTA_GMAIL and SANTA_GMAIL_APP_PASSWORD for SMTP).');
         return false;
     }
 
@@ -32,7 +38,10 @@ function sendSantaEmail(string $studentName, string $studentEmail, int $assigned
         $mail->CharSet = 'UTF-8';
         $mail->Timeout = 20;
 
-        $mail->setFrom(GMAIL_ADDRESS, SITE_NAME . ' 🎅');
+        // With Apps Script, Gmail sends as the script owner, so no From address is needed.
+        if ($scriptUrl === '') {
+            $mail->setFrom(GMAIL_ADDRESS, SITE_NAME . ' 🎅');
+        }
         $mail->addAddress($studentEmail, $studentName);
         $mail->isHTML(true);
         $mail->Subject = '🎅 Your Secret Santa number is here!';
@@ -49,11 +58,12 @@ function sendSantaEmail(string $studentName, string $studentEmail, int $assigned
             . '<p style="font-weight:bold;color:#8b1118;">Keep this number secret. Do not share or post it.</p>'
             . '<p>Happy gifting! 🎁<br>Santa in Our Class ❤️</p></div></div></body></html>';
         $mail->AltBody = "Hello {$studentName}! Your Secret Santa assignment is roll number {$assignedRoll}. Keep this number secret.";
-        if ($brevoKey !== '') {
-            sendViaBrevo($brevoKey, $studentName, $studentEmail, $mail->Subject, $mail->Body, $mail->AltBody);
+        if ($scriptUrl !== '') {
+            sendViaAppsScript($scriptUrl, $scriptToken, $studentEmail, $mail->Subject, $mail->Body, $mail->AltBody);
         } else {
             $mail->send();
         }
+        error_log('Santa email sent to ' . $studentEmail);
         return true;
     } catch (\Throwable $e) {
         error_log('Santa email error for ' . $studentEmail . ': ' . $e->getMessage());
@@ -61,27 +71,47 @@ function sendSantaEmail(string $studentName, string $studentEmail, int $assigned
     }
 }
 
-/** Send one email through Brevo's HTTPS API. Throws if Brevo does not accept it. */
-function sendViaBrevo(string $apiKey, string $toName, string $toEmail, string $subject, string $html, string $text): void
+/**
+ * Send one email through the Apps Script web app in apps-script/Code.gs. Throws if it is not accepted.
+ * Error messages must never contain the URL or the token, because they are logged.
+ */
+function sendViaAppsScript(string $url, string $token, string $toEmail, string $subject, string $html, string $text): void
 {
-    $curl = curl_init('https://api.brevo.com/v3/smtp/email');
+    if (!str_starts_with($url, 'https://') && !str_starts_with($url, 'http://127.0.0.1')) {
+        throw new RuntimeException('MAIL_SCRIPT_URL must start with https://');
+    }
+
+    $curl = curl_init($url);
     curl_setopt_array($curl, [
-        CURLOPT_POST => true,
-        CURLOPT_HTTPHEADER => ['api-key: ' . $apiKey, 'content-type: application/json', 'accept: application/json'],
+        // Google answers a POST with a redirect to the result; cURL follows it with a GET, without the body.
         CURLOPT_POSTFIELDS => json_encode([
-            'sender' => ['name' => SITE_NAME . ' 🎅', 'email' => GMAIL_ADDRESS],
-            'to' => [['name' => $toName, 'email' => $toEmail]],
+            'token' => $token,
+            'to' => $toEmail,
+            'senderName' => SITE_NAME . ' 🎅',
             'subject' => $subject,
-            'htmlContent' => $html,
-            'textContent' => $text,
+            'html' => $html,
+            'text' => $text,
         ], JSON_THROW_ON_ERROR),
+        CURLOPT_HTTPHEADER => ['content-type: application/json'],
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 3,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 20,
+        CURLOPT_TIMEOUT => 30,
     ]);
     $response = curl_exec($curl);
     $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
 
-    if ($response === false || $status !== 201) {
-        throw new RuntimeException('Brevo HTTP ' . $status . ': ' . ($response === false ? curl_error($curl) : $response));
+    if ($response === false) {
+        throw new RuntimeException('Apps Script request failed (cURL error ' . curl_errno($curl) . ').');
+    }
+
+    // Apps Script returns HTTP 200 even when sending fails, so the JSON body decides.
+    $result = json_decode((string)$response, true);
+    if ($status !== 200 || !is_array($result)) {
+        throw new RuntimeException('Apps Script HTTP ' . $status . ' without a JSON reply. Check the /exec URL and that access is set to "Anyone".');
+    }
+    if (($result['ok'] ?? false) !== true) {
+        $reason = str_replace($token, '[token]', (string)($result['error'] ?? 'unknown error'));
+        throw new RuntimeException('Apps Script refused the email: ' . substr($reason, 0, 200));
     }
 }
